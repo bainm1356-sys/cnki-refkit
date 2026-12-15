@@ -17,7 +17,11 @@ _TYPE_RE = re.compile(r"\[([A-Z]+(?:/[A-Z]+)?)\]")
 _YEAR_RE = re.compile(r"(19|20)\d{2}")
 _DOI_RE = re.compile(r"10\.\d{4,9}/[^\s,;，。]+")
 _PAGES_RE = re.compile(r"[:：]\s*(\d+)\s*[-–—~]\s*(\d+)")
-_VOLUME_ISSUE_RE = re.compile(r"(\d+)\s*\(\s*(\d+)\s*\)")
+_VOLUME_ISSUE_RE = re.compile(r"(\d+)\s*\(\s*([0-9][0-9A-Za-z_]*)\s*\)")
+_ISSUE_ONLY_RE = re.compile(r"^\s*\(\s*([0-9][0-9A-Za-z_]*)\s*\)")
+_EMPTY_PAGES_RE = re.compile(r"[:：]\s*(?:\.|。|DOI\s*[:：])", re.IGNORECASE)
+# Export artefact: initials first and a one-letter "surname", e.g. "A. A M ,A. S L"
+_GARBLED_AUTHOR_RE = re.compile(r"(?:^|\[\d+\]|,)\s*(?:[A-Z]\.\s*)(?:[A-Z]\s+)?[A-Z]\s*(?:,|\s*\.)")
 _PLACEHOLDER_RE = re.compile(r"(XX+|____|待填|TODO)", re.IGNORECASE)
 
 
@@ -85,6 +89,11 @@ def parse_entry(text: str) -> Reference:
         vi = _VOLUME_ISSUE_RE.search(after_year)
         if vi:
             ref.volume, ref.issue = vi.group(1), vi.group(2)
+        else:
+            # Chinese journals often cite year(issue):pages with no volume.
+            io = _ISSUE_ONLY_RE.match(after_year)
+            if io:
+                ref.issue = io.group(1)
     else:
         ref.source = tail.strip(" ,，.。")
 
@@ -154,11 +163,15 @@ def validate(refs: list[Reference], warn_doi: bool = False) -> list[Issue]:
             issues.append(Issue("warning", n, "missing document type code such as [J], [M] or [D]"))
         if not ref.year:
             issues.append(Issue("error", n, "missing publication year"))
+        if _GARBLED_AUTHOR_RE.search(ref.raw):
+            issues.append(Issue("warning", n, "author names look garbled (initials before a one-letter surname); check the export"))
         if ref.type_code == "J":
-            if not ref.pages:
+            if _EMPTY_PAGES_RE.search(ref.raw):
+                issues.append(Issue("error", n, "empty page field after the colon"))
+            elif not ref.pages:
                 issues.append(Issue("warning", n, "journal article without page range"))
-            if not ref.volume:
-                issues.append(Issue("warning", n, "journal article without volume"))
+            if not ref.volume and not ref.issue:
+                issues.append(Issue("warning", n, "journal article without volume or issue"))
             if not ref.source:
                 issues.append(Issue("error", n, "journal article without journal name"))
         if ref.type_code == "D" and not ref.source:

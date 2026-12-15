@@ -37,6 +37,24 @@ class ValidateTest(unittest.TestCase):
         self.assertIn("numbering gap", messages)
         self.assertIn("without page range", messages)
 
+    def test_year_issue_without_volume_is_fine(self):
+        # Common Chinese-journal form: year(issue):pages, no volume.
+        refs = parse_text("[1] 舒云,郭远盘. 示例题名[J]. 青少年体育,2026(6):48-51.\n")
+        self.assertEqual(refs[0].issue, "6")
+        self.assertEqual(validate(refs), [])
+
+    def test_supplement_issue_and_empty_pages(self):
+        refs = parse_text("[1] Silván M D ,Johnson A . Example title[J]. Orthopaedic Journal of Sports Medicine,2018,6(6_suppl3):.\n")
+        self.assertEqual((refs[0].volume, refs[0].issue), ("6", "6_suppl3"))
+        messages = " | ".join(str(i) for i in validate(refs))
+        self.assertIn("empty page field", messages)
+        self.assertNotIn("without volume", messages)
+
+    def test_garbled_author_names_flagged(self):
+        refs = parse_text("[1]A. A M ,A. S L ,A. G M .Example title[J]. Sports Medicine,2017,7(3):51-56.\n")
+        messages = " | ".join(str(i) for i in validate(refs))
+        self.assertIn("garbled", messages)
+
     def test_clean_list_is_quiet(self):
         refs = parse_text("[1] 张三. 示例题名[J]. 示例学报, 2024, 10(2): 1-5.\n")
         self.assertEqual(validate(refs), [])
